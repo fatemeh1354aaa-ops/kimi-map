@@ -1,0 +1,502 @@
+
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>کیمی مپسی 💜</title>
+<link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet">
+<style>
+*{box-sizing:border-box}
+html,body,#map{margin:0;width:100%;height:100%;font-family:Tahoma,Arial}
+body{overflow:hidden}
+:root{--p:#7650e8;--dark:#5130bd;--ink:#27223c}
+#map{position:absolute;inset:0}
+.panel{position:absolute;z-index:5;background:#fffffffa;border:1px solid #eee8ff;border-radius:18px;box-shadow:0 5px 22px #28164a25}
+.top{top:10px;left:10px;right:10px;padding:9px;display:flex;align-items:center;gap:8px}
+.logo{background:linear-gradient(145deg,#9a7cff,#5934c7);color:white;border-radius:13px;width:42px;height:42px;display:grid;place-items:center;font-size:25px;flex-shrink:0}
+.search{display:flex;gap:6px;flex:1;min-width:0}
+input{font:inherit;width:100%;min-width:0;border:0;outline:0;background:#f3efff;border-radius:12px;padding:12px}
+button{font:inherit;font-weight:bold;border:0;border-radius:12px;background:var(--p);color:white;padding:11px;cursor:pointer}
+.secondary{background:#f0eaff;color:var(--dark)}
+#suggestions{display:none;position:absolute;top:68px;right:58px;left:58px;background:white;border-radius:13px;box-shadow:0 5px 20px #0002;max-height:35vh;overflow:auto}
+.item{font-size:12px;line-height:1.6;padding:12px;border-bottom:1px solid #eee;cursor:pointer}
+.item:active{background:#f4efff}
+.turn{top:84px;left:10px;right:10px;min-height:68px;padding:10px;display:flex;align-items:center;gap:10px}
+.turnIcon{width:43px;height:43px;border-radius:13px;background:#eee8ff;color:var(--p);display:grid;place-items:center;font-size:26px;flex-shrink:0}
+.turnMain{flex:1;min-width:0}
+.turnTitle{font-size:13px;font-weight:bold;color:var(--ink);line-height:1.7}
+.small{font-size:10px;color:#77738b;line-height:1.7}
+.pill{background:#f0ebff;color:var(--dark);font-weight:bold;font-size:11px;padding:8px;border-radius:10px;white-space:nowrap}
+.bottom{bottom:12px;left:10px;right:10px;padding:13px}
+.dest{font-size:12px;font-weight:bold;margin-bottom:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.stats{display:flex}
+.stat{flex:1;text-align:center}
+.stat+.stat{border-right:1px solid #eee8ff}
+.stat strong{display:block;color:var(--dark);font-size:22px;line-height:1.5}
+.stat small{color:#77738b;font-size:10px}
+.actions{display:flex;gap:8px;margin-top:12px}
+.actions button{flex:1;font-size:12px}
+.fab{position:absolute;z-index:4;left:12px;width:46px;height:46px;border-radius:15px;background:white;color:var(--p);box-shadow:0 4px 15px #0002;font-size:21px;padding:0}
+#locate{bottom:180px}
+#free{bottom:234px}
+#status{display:none;position:absolute;z-index:8;top:158px;left:50%;transform:translateX(-50%);background:#29233c;color:white;padding:8px 13px;border-radius:20px;font-size:11px;white-space:nowrap}
+.arrow{width:42px;height:42px;filter:drop-shadow(0 2px 4px #39208066)}
+.maplibregl-ctrl-bottom-right{bottom:170px}
+@media(min-width:700px){
+.top,.turn,.bottom{left:auto;right:18px;width:410px}
+#locate,#free{left:auto;right:18px}
+.maplibregl-ctrl-bottom-right{bottom:170px}
+}
+</style>
+</head>
+<body>
+<div id="map"></div>
+
+<div class="panel top">
+ <div class="logo">✦</div>
+ <div class="search">
+  <input id="search" placeholder="کجا بریم رفیق؟" autocomplete="off">
+  <button id="searchBtn">جستجو</button>
+ </div>
+ <div id="suggestions"></div>
+</div>
+
+<div class="panel turn">
+ <div class="turnIcon" id="turnIcon">➤</div>
+ <div class="turnMain">
+  <div class="turnTitle" id="turnTitle">مقصدت رو جستجو کن 💜</div>
+  <div class="small" id="turnSub">بعد از انتخاب مقصد، راهنمای مسیر اینجا میاد</div>
+ </div>
+ <div class="pill" id="nextDistance">—</div>
+</div>
+
+<div id="status"></div>
+<button class="fab" id="locate" title="موقعیت من">◎</button>
+<button class="fab" id="free" title="رانندگی آزاد">↗</button>
+
+<div class="panel bottom">
+ <div class="dest">📍 <span id="where">هنوز مقصدی انتخاب نشده</span></div>
+ <div class="stats">
+  <div class="stat"><strong id="remainingKm">—</strong><small>کیلومتر تا مقصد</small></div>
+  <div class="stat"><strong id="remainingTime">—</strong><small>زمان باقی‌مانده</small></div>
+  <div class="stat"><strong id="nextTown">—</strong><small>فاصله تا مقصد</small></div>
+ </div>
+ <div class="actions">
+  <button id="startBtn">شروع مسیر</button>
+  <button id="clearBtn" class="secondary">پاک‌کردن مسیر</button>
+ </div>
+</div>
+
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script>
+(() => {
+const $=id=>document.getElementById(id);
+let userPos=null,destination=null,routeCoords=[],userMarker=null;
+let watchId=null,routeActive=false,freeDrive=false,heading=0,lastPos=null;
+let selectedName='',searchTimer=null;
+
+const map=new maplibregl.Map({
+ container:'map',
+ style:{
+  version:8,
+  sources:{
+   osm:{
+    type:'raster',
+    tiles:['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
+    tileSize:256,
+    attribution:'© OpenStreetMap contributors'
+   }
+  },
+  layers:[{id:'osm',type:'raster',source:'osm'}]
+ },
+ center:[51.389,35.689],
+ zoom:12
+});
+
+map.addControl(new maplibregl.NavigationControl({showCompass:false}),'bottom-right');
+
+map.on('load',()=>{
+ map.addSource('route',{
+  type:'geojson',
+  data:{type:'FeatureCollection',features:[]}
+ });
+ map.addLayer({
+  id:'route-outline',
+  type:'line',
+  source:'route',
+  layout:{'line-cap':'round','line-join':'round'},
+  paint:{'line-color':'#fff','line-width':11}
+ });
+ map.addLayer({
+  id:'route-line',
+  type:'line',
+  source:'route',
+  layout:{'line-cap':'round','line-join':'round'},
+  paint:{'line-color':'#7650e8','line-width':6}
+ });
+});
+
+function say(message,show=true){
+ $('status').textContent=message;
+ $('status').style.display=show?'block':'none';
+}
+
+function distance(a,b){
+ const R=6371,rad=x=>x*Math.PI/180;
+ const dLat=rad(b[1]-a[1]),dLon=rad(b[0]-a[0]);
+ const v=Math.sin(dLat/2)**2+
+ Math.cos(rad(a[1]))*Math.cos(rad(b[1]))*Math.sin(dLon/2)**2;
+ return R*2*Math.atan2(Math.sqrt(v),Math.sqrt(1-v));
+}
+
+function fmt(km){
+ return km<1?Math.round(km*1000)+' متر':km.toFixed(1)+' km';
+}
+
+function createArrow(){
+ const el=document.createElement('div');
+ el.innerHTML=`
+ <svg class="arrow" id="arrow" viewBox="0 0 48 48">
+  <path d="M24 2 L44 43 L24 33 L4 43 Z"
+   fill="#7650e8" stroke="white" stroke-width="3"
+   stroke-linejoin="round"/>
+  <path d="M24 10 L24 29" stroke="white"
+   stroke-width="2.5" stroke-linecap="round"/>
+ </svg>`;
+ return el;
+}
+
+function updateArrow(){
+ const arrow=document.getElementById('arrow');
+ if(arrow)arrow.style.transform=`rotate(${heading}deg)`;
+}
+
+function showUser(){
+ if(!userMarker){
+  userMarker=new maplibregl.Marker({
+   element:createArrow(),
+   anchor:'center',
+   rotationAlignment:'viewport'
+  }).setLngLat(userPos).addTo(map);
+ }else{
+  userMarker.setLngLat(userPos);
+ }
+ updateArrow();
+}
+
+function updateStats(){
+ if(!userPos||!destination)return;
+
+ let km=distance(userPos,destination);
+
+ if(routeCoords.length>1){
+  let best=Infinity,index=0;
+  routeCoords.forEach((p,i)=>{
+   const d=distance(userPos,p);
+   if(d<best){best=d;index=i;}
+  });
+  km=0;
+  for(let i=index;i<routeCoords.length-1;i++){
+   km+=distance(routeCoords[i],routeCoords[i+1]);
+  }
+ }
+
+ $('remainingKm').textContent=km.toFixed(1);
+ const mins=Math.max(1,Math.round(km/35*60));
+ $('remainingTime').textContent=mins>=60
+  ?Math.floor(mins/60)+'س '+mins%60+'د'
+  :mins+' دقیقه';
+ $('nextTown').textContent=fmt(distance(userPos,destination));
+}
+
+function updateNext(){
+ if(!userPos||!routeCoords.length)return;
+
+ let best=Infinity,index=0;
+ routeCoords.forEach((p,i)=>{
+  const d=distance(userPos,p);
+  if(d<best){best=d;index=i;}
+ });
+
+ const next=routeCoords[Math.min(index+8,routeCoords.length-1)];
+ const km=distance(userPos,next);
+ $('nextDistance').textContent=fmt(km);
+
+ if(index>=routeCoords.length-3){
+  $('turnIcon').textContent='🏁';
+  $('turnTitle').textContent='به مقصد نزدیک شدی! 💜';
+  $('turnSub').textContent='مسیرت رو با احتیاط ادامه بده';
+ }else{
+  $('turnIcon').textContent='➤';
+  $('turnTitle').textContent='مسیر رو ادامه بده';
+  $('turnSub').textContent='فاصله تا نقطه بعدی: '+fmt(km);
+ }
+}
+
+async function getRoute(){
+ if(!userPos||!destination){
+  say('اول موقعیتت رو روشن کن و مقصد رو انتخاب کن');
+  return;
+ }
+
+ say('دارم مسیر رو پیدا می‌کنم…');
+
+ try{
+  const url='https://router.project-osrm.org/route/v1/driving/'
+   +userPos[0]+','+userPos[1]+';'
+   +destination[0]+','+destination[1]
+   +'?overview=full&geometries=geojson&steps=true';
+
+  const response=await fetch(url);
+  if(!response.ok)throw Error('route');
+  const data=await response.json();
+  if(data.code!=='Ok'||!data.routes.length)throw Error('no route');
+
+  const r=data.routes[0];
+  routeCoords=r.geometry.coordinates;
+  routeActive=true;
+
+  map.getSource('route').setData({
+   type:'Feature',
+   geometry:{type:'LineString',coordinates:routeCoords},
+   properties:{}
+  });
+
+  $('where').textContent=selectedName||'مقصد انتخاب‌شده';
+  $('remainingKm').textContent=(r.distance/1000).toFixed(1);
+
+  const mins=Math.round(r.duration/60);
+  $('remainingTime').textContent=mins>=60
+   ?Math.floor(mins/60)+'س '+mins%60+'د'
+   :mins+' دقیقه';
+
+  $('turnIcon').textContent='↱';
+  $('turnTitle').textContent='مسیر آماده‌ست، بزن بریم! 💜';
+  $('turnSub').textContent='مسیر رانندگی پیدا شد';
+  $('startBtn').textContent='مسیریابی فعاله';
+
+  const bounds=routeCoords.reduce(
+   (b,p)=>b.extend(p),
+   new maplibregl.LngLatBounds(routeCoords[0],routeCoords[0])
+  );
+
+  map.fitBounds(bounds,{
+   padding:{top:180,bottom:220,left:35,right:35},
+   duration:900
+  });
+
+  updateStats();
+  updateNext();
+  say('مسیر آماده شد 💜');
+  setTimeout(()=>say('',false),2000);
+
+ }catch(e){
+  say('مسیر پیدا نشد؛ اینترنت رو بررسی کن');
+  $('turnTitle').textContent='نتونستم مسیر رو پیدا کنم 😅';
+ }
+}
+
+async function searchPlaces(query){
+ if(!query.trim())return;
+
+ const box=$('suggestions');
+ box.style.display='block';
+ box.innerHTML='<div class="item">دارم می‌گردم…</div>';
+
+ try{
+  const url='https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&q='
+   +encodeURIComponent(query);
+
+  const response=await fetch(url,{
+   headers:{'Accept-Language':'fa'}
+  });
+  const places=await response.json();
+  box.innerHTML='';
+
+  if(!places.length){
+   box.innerHTML='<div class="item">چیزی پیدا نشد 😅</div>';
+   return;
+  }
+
+  places.forEach(place=>{
+   const item=document.createElement('div');
+   item.className='item';
+   item.textContent=place.display_name;
+
+   item.onclick=()=>{
+    destination=[Number(place.lon),Number(place.lat)];
+    selectedName=place.name||place.display_name.split(',')[0];
+    $('search').value=selectedName;
+    $('where').textContent=selectedName;
+    box.style.display='none';
+
+    routeActive=false;
+    routeCoords=[];
+    if(map.getSource('route')){
+     map.getSource('route').setData({
+      type:'FeatureCollection',features:[]
+     });
+    }
+
+    map.flyTo({center:destination,zoom:14,duration:800});
+
+    if(userPos)getRoute();
+    else{
+     $('turnTitle').textContent='مقصد انتخاب شد 💜';
+     $('turnSub').textContent='موقعیتت رو روشن کن تا مسیر رو بسازم';
+    }
+   };
+
+   box.appendChild(item);
+  });
+
+ }catch(e){
+  box.innerHTML='<div class="item">جستجو ناموفق بود؛ اینترنت رو چک کن</div>';
+ }
+}
+
+$('searchBtn').onclick=()=>searchPlaces($('search').value);
+$('search').addEventListener('keydown',e=>{
+ if(e.key==='Enter')searchPlaces($('search').value);
+});
+$('search').addEventListener('input',()=>{
+ clearTimeout(searchTimer);
+ if($('search').value.trim().length>2){
+  searchTimer=setTimeout(()=>searchPlaces($('search').value),700);
+ }
+});
+
+document.addEventListener('click',e=>{
+ if(!e.target.closest('.top'))$('suggestions').style.display='none';
+});
+
+function startGPS(){
+ if(!navigator.geolocation){
+  say('مرورگرت GPS رو پشتیبانی نمی‌کنه');
+  return;
+ }
+
+ say('در حال گرفتن موقعیت…');
+
+ watchId=navigator.geolocation.watchPosition(pos=>{
+  const c=pos.coords;
+  const next=[c.longitude,c.latitude];
+
+  if(typeof c.heading==='number'&&c.heading>=0){
+   heading=c.heading;
+  }else if(lastPos&&distance(lastPos,next)>.005){
+   const dx=next[0]-lastPos[0];
+   const dy=next[1]-lastPos[1];
+   heading=(Math.atan2(dx,dy)*180/Math.PI+360)%360;
+  }
+
+  userPos=next;
+  lastPos=next;
+  showUser();
+
+  if(!routeActive){
+   map.easeTo({center:userPos,zoom:16,duration:500});
+  }else{
+   updateStats();
+   updateNext();
+
+   if(freeDrive){
+    map.easeTo({
+     center:userPos,
+     zoom:17,
+     pitch:50,
+     bearing:heading,
+     duration:500
+    });
+   }
+  }
+
+  say('موقعیت پیدا شد 💜');
+  setTimeout(()=>say('',false),1300);
+
+  if(destination&&!routeActive)getRoute();
+
+ },err=>{
+  say(err.code===1
+   ?'اجازه موقعیت مکانی رو بده رفیق'
+   :'موقعیت پیدا نشد؛ GPS و اینترنت رو بررسی کن');
+ },{
+  enableHighAccuracy:true,
+  maximumAge:1500,
+  timeout:15000
+ });
+}
+
+$('locate').onclick=()=>{
+ if(!watchId)startGPS();
+ else if(userPos){
+  map.flyTo({
+   center:userPos,
+   zoom:17,
+   pitch:freeDrive?50:0,
+   duration:700
+  });
+ }
+};
+
+$('startBtn').onclick=()=>{
+ if(!watchId)startGPS();
+ if(destination)getRoute();
+ else{
+  $('search').focus();
+  say('اول مقصدت رو جستجو کن');
+ }
+};
+
+$('clearBtn').onclick=()=>{
+ routeActive=false;
+ destination=null;
+ routeCoords=[];
+ selectedName='';
+
+ if(map.getSource('route')){
+  map.getSource('route').setData({
+   type:'FeatureCollection',features:[]
+  });
+ }
+
+ $('remainingKm').textContent='—';
+ $('remainingTime').textContent='—';
+ $('nextTown').textContent='—';
+ $('where').textContent='هنوز مقصدی انتخاب نشده';
+ $('turnIcon').textContent='➤';
+ $('turnTitle').textContent='مقصدت رو جستجو کن 💜';
+ $('turnSub').textContent='بعد از انتخاب مقصد، راهنمای مسیر اینجا میاد';
+ $('nextDistance').textContent='—';
+ $('startBtn').textContent='شروع مسیر';
+
+ if(userPos){
+  map.flyTo({center:userPos,zoom:16,pitch:0,duration:700});
+ }
+};
+
+$('free').onclick=()=>{
+ freeDrive=!freeDrive;
+ $('free').textContent=freeDrive?'3D':'↗';
+
+ if(userPos){
+  map.easeTo({
+   center:userPos,
+   zoom:freeDrive?17:16,
+   pitch:freeDrive?50:0,
+   bearing:freeDrive?heading:0,
+   duration:800
+  });
+ }
+
+ say(freeDrive?'حالت رانندگی آزاد روشن شد':'حالت رانندگی آزاد خاموش شد');
+ setTimeout(()=>say('',false),1700);
+};
+
+startGPS();
+})();
+</script>
+</body>
+  </html>
+  
